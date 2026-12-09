@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         東｜学习通 + 中国大学MOOC
 // @namespace    東.local
-// @version      3.1.15
+// @version      3.1.17
 // @description  超星学习通与中国大学MOOC双平台合并版：本地队列播放与浏览、自有大模型 API 答题及讨论回复，不含积分、赞助或第三方题库。
 // @author       東（合并与改版）
 // @match        https://www.icourse163.org/learn/*
@@ -46,6 +46,8 @@
 (function () {
 	"use strict";
 	var IS_MOOC = /(^|\.)icourse163\.org$/i.test(location.hostname);
+
+	const OUTPUT_TOKEN_LIMITS = Object.freeze({ min: 256, initial: 65_536, max: 262_144 });
 
 	const DONG_GLASS_STYLE = `
 /* One glass material, with a local light field under the material on both hosts. */
@@ -2664,7 +2666,7 @@
     }
 
     // BEGIN NEOMOOC PERSONAL AI
-    const NEO_AI_DEFAULTS = Object.freeze({ baseUrl: "https://api.deepseek.com", key: "", model: "deepseek-flash", timeout: 120, maxTokens: 4096, thinking: false, jsonMode: true });
+    const NEO_AI_DEFAULTS = Object.freeze({ baseUrl: "https://api.deepseek.com", key: "", model: "deepseek-flash", timeout: 120, maxTokens: OUTPUT_TOKEN_LIMITS.initial, thinking: false, jsonMode: true });
     const neoAnswerCache = new Map();
     let neoNavigationEpoch = 0;
     window.addEventListener("hashchange", () => { neoNavigationEpoch++; neoClearAnswers(); });
@@ -2689,7 +2691,7 @@
         if (!String(config.key || "").trim() || /\s/.test(config.key)) errors.key = "请填写有效 API Key，不要包含空格或换行";
         if (!String(config.model || "").trim()) errors.model = "请填写模型名称";
         if (!Number.isInteger(config.timeout) || config.timeout < 10 || config.timeout > 600) errors.timeout = "超时必须是 10～600 的整数秒";
-        if (!Number.isInteger(config.maxTokens) || config.maxTokens < 256 || config.maxTokens > 32768) errors.maxTokens = "最大输出 tokens 必须是 256～32768 的整数";
+        if (!Number.isInteger(config.maxTokens) || config.maxTokens < OUTPUT_TOKEN_LIMITS.min || config.maxTokens > OUTPUT_TOKEN_LIMITS.max) errors.maxTokens = `最大输出 tokens 必须是 ${OUTPUT_TOKEN_LIMITS.min}～${OUTPUT_TOKEN_LIMITS.max} 的整数`;
         return errors;
     }
     function neoSettingSwitch(id, label, checked = false) {
@@ -2706,7 +2708,7 @@
             <legend>自有 API 答题</legend>
             <p style="font-size:12px;line-height:1.5;margin:0 0 4px">题目与选项只发送到你填写的接口，按模型平台用量计费。</p>
             <div id="neo-ai-fields">
-                ${[["baseUrl","接口地址","url"],["key","API Key","password"],["model","模型名称","text"],["timeout","请求超时（秒）","number"],["maxTokens","最大输出 tokens","number"]].map(([key,label,type]) => `<label for="neo-ai-${key}" style="display:block;margin-top:10px">${label}</label><input id="neo-ai-${key}" type="${type}" autocomplete="off" spellcheck="false" aria-describedby="neo-ai-${key}-error" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--dlg-border);border-radius:8px;background:var(--dlg-input-bg);color:var(--dlg-text)"><p id="neo-ai-${key}-error" role="alert" style="color:#f26f6f;font-size:12px;margin:4px 0"></p>`).join("")}
+                ${[["baseUrl","接口地址","url"],["key","API Key","password"],["model","模型名称","text"],["timeout","请求超时（秒）","number"],["maxTokens",`最大输出 tokens（默认 ${OUTPUT_TOKEN_LIMITS.initial}）`,"number"]].map(([key,label,type]) => `<label for="neo-ai-${key}" style="display:block;margin-top:10px">${label}</label><input id="neo-ai-${key}" type="${type}" autocomplete="off" spellcheck="false" aria-describedby="neo-ai-${key}-error" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--dlg-border);border-radius:8px;background:var(--dlg-input-bg);color:var(--dlg-text)"><p id="neo-ai-${key}-error" role="alert" style="color:#f26f6f;font-size:12px;margin:4px 0"></p>`).join("")}
                 ${neoSettingSwitch("neo-ai-thinking", "DeepSeek 深度思考（仅官方接口）")}
                 ${neoSettingSwitch("neo-ai-jsonMode", "严格 JSON 输出（不兼容时可关闭）")}
                 <p style="font-size:12px;line-height:1.5">支持兼容 Chat Completions 的 HTTPS 接口。Key 保存在本机油猴设置中，仅发给所填模型接口。当前模式为文字解题，不包含联网搜索或图片识别。</p>
@@ -2725,8 +2727,9 @@
         }
         root.querySelector("#neo-ai-timeout").min = "10";
         root.querySelector("#neo-ai-timeout").max = "600";
-        root.querySelector("#neo-ai-maxTokens").min = "256";
-        root.querySelector("#neo-ai-maxTokens").max = "32768";
+        const maxTokensField = root.querySelector("#neo-ai-maxTokens");
+        maxTokensField.min = String(OUTPUT_TOKEN_LIMITS.min);
+        maxTokensField.max = String(OUTPUT_TOKEN_LIMITS.max);
     }
     function neoReadSettings(root) {
         const errorBox = root.querySelector("#neo-ai-save-error");
@@ -4489,7 +4492,7 @@
 		llmConfigVersion: 1,
 		llmBaseUrl: "https://api.deepseek.com",
 		llmTimeout: 120,
-		llmMaxTokens: 4096,
+		llmMaxTokens: OUTPUT_TOKEN_LIMITS.initial,
 		llmThinking: false,
 		llmSearch: false,
 		llmJson: true,
@@ -4519,7 +4522,7 @@
 				{ name: "llmBaseUrl", label: "接口地址", type: "input", desc: "DeepSeek 默认：https://api.deepseek.com；其他服务需兼容 Chat Completions，可填 /v1 或完整接口。" },
 				{ name: "gptModel", label: "模型名称", type: "input", desc: "DeepSeek 默认 deepseek-flash；其他服务填写其支持的模型名称。" },
 				{ name: "llmTimeout", label: "请求超时（秒）", type: "number", desc: "默认 120 秒，范围 10～600；超时后跳过，不自动重试扣费。" },
-				{ name: "llmMaxTokens", label: "最大输出 tokens", type: "number", desc: "默认 4096，范围 256～32768；包含模型思考消耗，输出截断时不填答。" },
+				{ name: "llmMaxTokens", label: "最大输出 tokens", type: "number", desc: `默认 ${OUTPUT_TOKEN_LIMITS.initial}，范围 ${OUTPUT_TOKEN_LIMITS.min}～${OUTPUT_TOKEN_LIMITS.max}。实际可用上限由模型接口决定，输出截断时不填答。` },
 				{ name: "llmThinking", label: "DeepSeek 深度思考", type: "switch", desc: "仅对 DeepSeek 官方接口生效；开启后可能耗时更长、费用更高。" },
 				{ name: "llmSearch", label: "先联网搜题", type: "switch", desc: "仅支持 DeepSeek 官方接口；每道未缓存题搜索一次，再由模型作答，搜索额外收费。" },
 				{ name: "llmJson", label: "严格 JSON 输出", type: "switch", desc: "默认开启；兼容服务不支持 response_format 时可关闭，仍校验返回答案格式。" }
@@ -4821,6 +4824,7 @@
 		"aria-describedby"
 	];
 	var _hoisted_8$2 = ["min",
+		"max",
 		"id",
 		"onUpdate:modelValue",
 		"aria-describedby",
@@ -4935,7 +4939,8 @@
 									"onUpdate:modelValue": ($event) => draft[field.name] = $event,
 									class: "mf-input",
 									type: "number",
-									min: field.name === "llmTimeout" ? "10" : field.name === "llmMaxTokens" ? "256" : "1",
+									min: field.name === "llmTimeout" ? "10" : field.name === "llmMaxTokens" ? OUTPUT_TOKEN_LIMITS.min : "1",
+									max: field.name === "llmMaxTokens" ? OUTPUT_TOKEN_LIMITS.max : undefined,
 									step: "1",
 									"aria-describedby": `mf-${field.name}-help${errors.value[field.name] ? ` mf-${field.name}-error` : ""}`,
 									"aria-invalid": !!errors.value[field.name]
@@ -7218,7 +7223,7 @@
 		try { llmEndpoint(config.llmBaseUrl); } catch (error) { errors.llmBaseUrl = error.message; }
 		if (!errors.llmBaseUrl && config.llmSearch && new URL(llmEndpoint(config.llmBaseUrl)).hostname !== "api.deepseek.com") errors.llmBaseUrl = "联网搜题目前仅支持 DeepSeek 官方接口，请关闭该开关或更换地址";
 		if (!String(config.gptModel || "").trim()) errors.gptModel = "请填写模型名称";
-		for (const [key, label, min, max] of [["llmTimeout", "超时秒数", 10, 600], ["llmMaxTokens", "最大输出 tokens", 256, 32768]]) {
+		for (const [key, label, min, max] of [["llmTimeout", "超时秒数", 10, 600], ["llmMaxTokens", "最大输出 tokens", OUTPUT_TOKEN_LIMITS.min, OUTPUT_TOKEN_LIMITS.max]]) {
 			if (!Number.isInteger(config[key]) || config[key] < min || config[key] > max) errors[key] = `${label}必须是 ${min}～${max} 的整数`;
 		}
 		return errors;
@@ -7494,14 +7499,48 @@
 		return true;
 	};
 	var findAnswerAction = (root, win, pattern) => Array.from(root.querySelectorAll('button,input[type="button"],input[type="submit"],a,.jb_btn,.submitBtn,.submit-btn')).find(element => actionVisible(element, win) && pattern.test(String(element.tagName === "INPUT" ? element.value : element.textContent || "").replace(/\s/g, "")));
-	var submissionObserved = (win, before) => {
+	var submissionFeedback = (win) => {
 		try {
-			if (win.location.href !== before.url && /selectWorkQuestionYiPiYue|\/work\/(?:view|result)/i.test(win.location.href)) return true;
-			for (let current = win; current?.frameElement; current = current.parent) if (current.frameElement.closest(".ans-job-finished")) return true;
-			return Array.from(win.document.querySelectorAll('.submit-success,.submission-success,[data-submit-status="success"],.layui-layer-content,.el-message,.alert,.ZyTop')).some(element => actionVisible(element, win) && /提交成功|已成功提交|作业已提交|本次作答已提交/.test(element.textContent));
-		} catch { return false; }
+			return Array.from(win.document.querySelectorAll('.submit-success,.submission-success,[data-submit-status="success"],.layui-layer-content,.el-message,.alert,[role="status"],[role="alert"],.ZyTop,.work-result,.work_result')).flatMap(element => {
+				const text = String(element.textContent || "").replace(/\s+/g, "");
+				const success = /提交成功|已成功提交|(?:作业|测验|本次作答|试卷)已提交|已交卷/.test(text);
+				return actionVisible(element, win) && (success || element.getAttribute("data-submit-status") === "success") &&
+					!/提交(?:失败|出错|成功后)|未提交|未成功提交|不成功|尚未|是否|确认提交/.test(text) ? [[element, text]] : [];
+			});
+		} catch { return []; }
 	};
-	var submitAnswers = async (controller, win, mode, completed, total, active = () => cxEnabled("autoAnswer")) => {
+	var observeSubmission = (win, chapter) => {
+		const taskWindow = () => {
+			try { return chapter?.box.querySelector("iframe")?.contentWindow; } catch { return null; }
+		};
+		const windows = () => {
+			const outer = taskWindow();
+			let current;
+			try { current = outer?.document.querySelector("iframe")?.contentWindow; } catch { }
+			return new Set([win, current, outer].filter(Boolean));
+		};
+		const initialFrames = Array.from(windows());
+		const before = new Map(initialFrames.flatMap(submissionFeedback));
+		const previousUrls = new Set(initialFrames.flatMap(frame => {
+			try { return [frame.location.href]; } catch { return []; }
+		}));
+		return () => {
+			if (chapter?.box.classList.contains("ans-job-finished")) return true;
+			for (const frame of windows()) {
+				try {
+					const resultUrl = new URL(frame.location.href);
+					if (!previousUrls.has(resultUrl.href) && /(?:\/selectWorkQuestionYiPiYue|\/work\/(?:view|result))\/?$/i.test(resultUrl.pathname)) return true;
+				} catch { }
+				if (submissionFeedback(frame).some(([element, text]) => before.get(element) !== text)) return true;
+			}
+			return false;
+		};
+	};
+	var submissionDialogs = (doc, win) => Array.from(doc.querySelectorAll('[role="dialog"],.layui-layer,.el-message-box,.ui-dialog,.artDialog,#confirmDiv,#submitConfirm')).filter(dialog => {
+		const text = String(dialog.textContent || "").replace(/\s+/g, "");
+		return actionVisible(dialog, win) && /提交|交卷/.test(text) && !/提交失败|提交出错|交卷失败|(?:已提交|已交卷)[。！!]?$/.test(text);
+	});
+	var submitAnswers = async (controller, win, mode, completed, total, active = () => cxEnabled("autoAnswer"), chapter) => {
 		const config = getConfig(); // Use the current saved switches, even after a long model request.
 		const status = (message, type = "info") => { controller.askStore.task.status = message; controller.askStore.log(message, type); };
 		const ratio = `${completed}/${total}`;
@@ -7514,38 +7553,52 @@
 			status(`未提交：填答完成 ${ratio}，未达到 ${(threshold * 100).toFixed(0)}% 门槛；请查看未答题的接口或填答错误`, "error");
 			return { submitted: false, reason: "incomplete" };
 		}
-		const before = { url: win.location.href, document: win.document };
+		const doc = win.document;
+		const observed = observeSubmission(win, chapter);
+		const clicked = new WeakSet();
+		const confirmLabel = /^(确定|确认|提交|确认提交|确定提交|提交作业|确认交卷|确定交卷)$/;
+		let attempted = false;
+		const mayConfirm = () => active() && cxEnabled("autoSubmit") && win.document === doc;
 		try {
 			status(`正在提交${mode === "chapter" ? "章节测验" : "作业"}，填答完成 ${ratio}`);
 			if (mode === "chapter" && typeof win.btnBlueSubmit === "function") {
+				attempted = true;
 				win.btnBlueSubmit();
-				await waitForAnswerState(() => submissionObserved(win, before) || Array.from(win.document.querySelectorAll('[role="dialog"],.layui-layer,.el-message-box,#confirmDiv,#submitConfirm')).some(element => actionVisible(element, win) && /提交/.test(element.textContent)), 3000);
-				if (!submissionObserved(win, before) && active() && cxEnabled("autoSubmit") && typeof win.submitCheckTimes === "function") win.submitCheckTimes();
+				await waitForAnswerState(() => observed() || !mayConfirm() || submissionDialogs(doc, win).length > 0, 3000);
+				if (!observed() && mayConfirm() && typeof win.submitCheckTimes === "function") {
+					const dialogs = submissionDialogs(doc, win);
+					if (dialogs.length && !dialogs.some(dialog => findAnswerAction(dialog, win, confirmLabel))) win.submitCheckTimes();
+				}
 			} else {
 				const button = findAnswerAction(win.document, win, /^(提交|提交作业|提交答案|提交测验|提交本次作业)$/);
 				if (!button) { status("未提交：找不到可用的提交按钮，请手动提交", "error"); return { submitted: false, reason: "missing-button" }; }
+				attempted = true;
 				button.click();
 			}
 			// Confirm only submission dialogs; never click unrelated page-level “确定” controls.
-			const clicked = new WeakSet();
-			const confirmed = await waitForAnswerState(() => {
-				if (submissionObserved(win, before)) return true;
-				if (!active() || !cxEnabled("autoSubmit")) return false;
-				for (const dialog of win.document.querySelectorAll('[role="dialog"],.layui-layer,.el-message-box,.ui-dialog,.artDialog,#confirmDiv,#submitConfirm')) {
-					if (!actionVisible(dialog, win) || !/提交|交卷/.test(dialog.textContent)) continue;
-					const button = findAnswerAction(dialog, win, /^(确定|确认|提交|确认提交|确定提交|提交作业)$/);
-					if (button && !clicked.has(button)) { clicked.add(button); button.click(); }
+			let confirmed = false;
+			await waitForAnswerState(() => {
+				if (observed()) return confirmed = true;
+				if (!active() || !cxEnabled("autoSubmit")) return true;
+				if (!mayConfirm()) return false;
+				for (const dialog of submissionDialogs(doc, win)) {
+					const button = findAnswerAction(dialog, win, confirmLabel);
+					if (button && !clicked.has(button)) { clicked.add(button); button.click(); break; }
 				}
-				return submissionObserved(win, before);
+				return confirmed = observed();
 			}, 10000);
-			status(confirmed ? `平台已反馈提交结果，填答完成 ${ratio}` : "已发起提交，但尚未确认成功；暂停自动跳转，请检查平台提示", confirmed ? "success" : "error");
-			return { submitted: confirmed, reason: confirmed ? "observed" : "unconfirmed" };
-		} catch (error) {
-			status("提交过程出错，已暂停自动跳转，请检查页面后手动提交", "error");
-			return { submitted: false, reason: "error" };
+			status(confirmed ? "平台已确认提交，填答完成 " + ratio : "已发起提交，等待平台确认", confirmed ? "success" : "info");
+			return { submitted: confirmed, reason: confirmed ? "observed" : "unconfirmed", observed: chapter ? observed : undefined };
+		} catch {
+			if (attempted && observed()) {
+				status("平台已确认提交，填答完成 " + ratio, "success");
+				return { submitted: true, reason: "observed" };
+			}
+			status(attempted ? "已发起提交，请查看平台结果" : "未能发起提交，请检查页面", "error");
+			return { submitted: false, reason: "error", observed: attempted && chapter ? observed : undefined };
 		}
 	};
-	var runAnswerTask = async (controller, win, mode, isCurrent = () => true) => {
+	var runAnswerTask = async (controller, win, mode, isCurrent = () => true, chapter) => {
 		const active = () => isCurrent() && cxEnabled("autoAnswer");
 		const stopped = () => {
 			controller.askStore.task.status = "自动答题已停止";
@@ -7588,7 +7641,7 @@
 				}
 			}
 			if (!active()) return stopped();
-			return await submitAnswers(controller, win, mode, completed, roots.length, active);
+			return await submitAnswers(controller, win, mode, completed, roots.length, active, chapter);
 		} catch {
 			controller.askStore.task.status = "答题流程出错，未提交，请检查页面";
 			controller.askStore.log(controller.askStore.task.status, "error");
@@ -8188,7 +8241,7 @@
 			status("已点击发表，请在平台核对结果", "error");
 			return { posted: false };
 		}
-		async work(iframeWindow, isCurrent) { return runAnswerTask(this, iframeWindow, "chapter", isCurrent); }
+		async work(iframeWindow, isCurrent, chapter) { return runAnswerTask(this, iframeWindow, "chapter", isCurrent, chapter); }
 		async homework() { return runAnswerTask(this, _unsafeWindow, "homework"); }
 		async exam() { return runExamQuestion(this, _unsafeWindow); }
 		async pdf(iframeWindow, active) {
@@ -8251,7 +8304,7 @@
 		return discussionKey(cardsUrl) + ":job:" + (id || index + ":" + discussionKey(iframe.src));
 	};
 
-	var runChapter = async (model, courseWindow, cards, isCurrent, visitedLinks, resumeAfter) => {
+	var runChapter = async (model, courseWindow, cards, isCurrent, visitedLinks, resumeAfter, submittedQuiz) => {
 		const active = (setting) => isCurrent() && cxEnabled(setting);
 		if (!active()) return;
 		courseWindow.top.scroll2Job?.();
@@ -8260,8 +8313,8 @@
 			const box = icon.parentElement;
 			const iframe = box?.querySelector("iframe");
 			return isDiscussionTask(iframe) && chapterDiscussionKey(cards.location.href, box, iframe, index) === resumeAfter;
-		}) : -1;
-		let linkFailed = false;
+		}) : jobs.indexOf(submittedQuiz?.icon);
+		let linkFailed = submittedQuiz?.linkFailed ?? false;
 		for (const [index, icon] of jobs.entries()) {
 			if (!active()) return;
 			if (index <= finishedIndex) continue;
@@ -8320,7 +8373,8 @@
 					model.askStore.log("未能加载章节测验，请在页面手动检查", "error");
 					return;
 				}
-				const outcome = await model.work(work, enabled);
+				const outcome = await model.work(work, enabled, { box });
+				if (!outcome?.submitted && outcome?.observed) return { icon, observed: outcome.observed, linkFailed };
 				if (!outcome?.submitted && enabled()) return;
 			} else if (!await model[module](frame, enabled) && enabled()) {
 				return;
@@ -8339,6 +8393,7 @@
 		let observedUrl;
 		let observedSettings;
 		let running = false;
+		let pendingQuiz;
 		let visitedLinks = new WeakSet();
 		setInterval(async () => {
 			if (running) return;
@@ -8351,8 +8406,16 @@
 				const url = cards.location.href;
 				const config = getConfig();
 				const settings = [config.autoComplete, config.autoAnswer, config.autoVideo, config.autoPdf, config.autoDiscuss, config.autoLink, config.autoJump].join(",");
-				if (doc === observedDocument && url === observedUrl && settings === observedSettings) return;
-				if (doc !== observedDocument || url !== observedUrl) visitedLinks = new WeakSet();
+				const sameChapter = doc === observedDocument && url === observedUrl;
+				if (!sameChapter) {
+					visitedLinks = new WeakSet();
+					pendingQuiz = undefined;
+				}
+				if (pendingQuiz) {
+					if (!pendingQuiz.observed() || !cxEnabled()) return;
+					model.askStore.task.status = "平台已确认章节测验提交，继续处理后续任务";
+					model.askStore.log(model.askStore.task.status, "success");
+				} else if (sameChapter && settings === observedSettings) return;
 				observedDocument = doc;
 				observedUrl = url;
 				observedSettings = settings;
@@ -8364,7 +8427,7 @@
 				};
 				const resumeKey = resumeAfter;
 				resumeAfter = null;
-				await runChapter(model, courseWindow, cards, isCurrent, visitedLinks, resumeKey);
+				pendingQuiz = await runChapter(model, courseWindow, cards, isCurrent, visitedLinks, resumeKey, pendingQuiz);
 			} catch (error) {
 				model.askStore.log("章节任务已暂停：" + (error instanceof Error ? error.message : error), "error");
 			} finally {
